@@ -135,8 +135,9 @@ export default function App() {
           <h2>Cannot connect to the SmartSpend server</h2>
           <p className="server-error-detail">{error}</p>
           <div className="server-error-hint">
-            <strong>Quick fix:</strong> Open a terminal in the <code>backend</code> folder and run{' '}
-            <code>npm run dev</code> (or <code>npm start</code>), then click Retry.
+            <strong>Quick fix:</strong> If running locally, open a terminal in the <code>backend</code> folder
+            and run <code>npm run dev</code> (or <code>npm start</code>), then click Retry. If deployed,
+            confirm the <code>/api/health</code> endpoint and database environment variables are configured.
           </div>
           <button type="button" className="btn btn-primary" onClick={() => refresh()}>
             <RotateCw size={17} /> Retry Connection

@@ -62,7 +62,7 @@ export async function request(endpoint, options = {}, timeoutMs = DEFAULT_TIMEOU
       );
     }
     throw new ApiError(
-      'Cannot reach the server. Please make sure the backend is running on port 5000.',
+      'Cannot reach the server. Please check that the API is running and try again.',
       0
     );
   } finally {

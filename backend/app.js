@@ -12,16 +12,29 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 
 /**
- * Returns allowed CORS origins (override via CORS_ORIGIN comma-separated env variable).
+ * Returns allowed CORS origins.
+ * - Local dev/preview defaults are always included.
+ * - CORS_ORIGIN can add comma-separated origins (e.g. custom domain).
+ * - Vercel deployment URLs are included automatically when present.
  */
 function getAllowedOrigins() {
+  const origins = new Set(DEFAULT_ALLOWED_ORIGINS);
+
   if (process.env.CORS_ORIGIN && process.env.CORS_ORIGIN.trim()) {
-    return process.env.CORS_ORIGIN
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean);
+    for (const origin of process.env.CORS_ORIGIN.split(',')) {
+      const trimmed = origin.trim();
+      if (trimmed) origins.add(trimmed);
+    }
   }
-  return DEFAULT_ALLOWED_ORIGINS;
+
+  // Vercel exposes deployment URLs without protocol.
+  for (const value of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+    if (value && String(value).trim()) {
+      origins.add(`https://${String(value).trim()}`);
+    }
+  }
+
+  return [...origins];
 }
 
 /**
@@ -39,21 +52,32 @@ function createApp() {
     next();
   });
 
-  // Restrict cross-origin browser access to the frontend dev/preview origins.
-  // Requests without an Origin header (Postman, curl, server-to-server) are allowed.
-  // Disallowed origins receive no Access-Control-Allow-Origin header so browsers block them.
-  app.use(
-    cors({
+  // Restrict cross-origin browser access to trusted frontend origins.
+  // - Requests without an Origin header (Postman, curl, server-to-server) are allowed.
+  // - Same-origin requests are allowed (important for single-domain Vercel deployment).
+  // - Disallowed origins receive no Access-Control-Allow-Origin header so browsers block them.
+  app.use((req, res, next) => {
+    const allowedOrigins = getAllowedOrigins();
+    const requestHost = req.headers['x-forwarded-host'] || req.headers.host;
+    const requestProtocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+
+    return cors({
       origin(origin, callback) {
-        if (!origin || getAllowedOrigins().includes(origin)) {
-          return callback(null, true);
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes(origin)) return callback(null, true);
+
+        // Allow same-origin browser requests (single Vercel project / reverse proxy).
+        if (requestHost) {
+          const sameOrigin = `${requestProtocol}://${requestHost}`;
+          if (origin === sameOrigin) return callback(null, true);
         }
+
         return callback(null, false);
       },
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type'],
-    })
-  );
+    })(req, res, next);
+  });
 
   app.use(express.json({ limit: '100kb' }));
 
@@ -62,7 +86,12 @@ function createApp() {
 
   // Health check endpoint
   app.get('/api/health', (req, res) => {
-    res.status(200).json({ status: 'ok', service: 'SmartSpend API' });
+    const db = require('./src/db');
+    res.status(200).json({
+      status: 'ok',
+      service: 'SmartSpend API',
+      storage: db.getStorageMode(),
+    });
   });
 
   // Domain routes
