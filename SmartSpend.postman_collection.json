@@ -1,0 +1,476 @@
+{
+  "info": {
+    "name": "SmartSpend API",
+    "description": "Postman / Thunder Client collection for SmartSpend Personal Expense Tracker REST API.\n\nBefore running: start the backend with `cd backend && npm run dev` (or `npm start`) on http://localhost:5000.\n\nVariables:\n- `baseUrl`: `http://localhost:5000/api` (override in collection/environment if PORT differs)\n- `expenseId`: automatically populated by the **Create Expense** test script when it returns 201.\n\nRun requests **top to bottom** to exercise the full CRUD lifecycle (items 7–10 create, read, update and delete one record, leaving the database unchanged overall), filtered/search query examples, and all error-handling cases (400 validation, 400 sub-paise, 400 malformed JSON, 404 missing ID, 404 unknown route).\n\nCommon response headers on every JSON response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api"
+    },
+    {
+      "key": "expenseId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Body reports ok status', function () { pm.expect(pm.response.json().status).to.eql('ok'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Returns `{ \"status\": \"ok\", \"service\": \"SmartSpend API\" }` when the Express server is running.",
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["health"]
+        }
+      }
+    },
+    {
+      "name": "Get All Expenses",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Returns a JSON array', function () { pm.expect(pm.response.json()).to.be.an('array'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Returns all expenses sorted newest-first (`date` desc, then `createdAt` desc). Enable any of the disabled query parameters below to filter or re-sort server-side:\n- `search`: case-insensitive substring matched against **title OR description**\n- `category`: exact category name (`All` or empty = no filter)\n- `date`: exact `YYYY-MM-DD` date (not `YYYY-MM`)\n- `sortBy`: `date` | `amount` | `title`\n- `order`: `asc` | `desc` (default `desc`)",
+        "url": {
+          "raw": "{{baseUrl}}/expenses",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"],
+          "query": [
+            { "key": "search", "value": "", "disabled": true },
+            { "key": "category", "value": "Food", "disabled": true },
+            { "key": "date", "value": "2026-12-15", "disabled": true },
+            { "key": "sortBy", "value": "amount", "disabled": true },
+            { "key": "order", "value": "asc", "disabled": true }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Search Expenses (Title or Description)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Keyword matches title or description', function () {",
+              "    const term = 'registration'.toLowerCase();",
+              "    pm.expect(pm.response.json().every(e => e.title.toLowerCase().includes(term) || e.description.toLowerCase().includes(term))).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Example using `search=registration`, which only appears in the **description** (`\"Weekend coding workshop registration\"`) of the seed expense `Workshop Fee` — proving search covers descriptions as well as titles.",
+        "url": {
+          "raw": "{{baseUrl}}/expenses?search=registration",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"],
+          "query": [{ "key": "search", "value": "registration" }]
+        }
+      }
+    },
+    {
+      "name": "Filter by Category & Sort by Amount",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('All rows are Food and sorted amount desc', function () {",
+              "    const rows = pm.response.json();",
+              "    pm.expect(rows.every(e => e.category === 'Food')).to.be.true;",
+              "    for (let i = 1; i < rows.length; i++) pm.expect(rows[i - 1].amount).to.be.at.least(rows[i].amount);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Combines `category=Food` with `sortBy=amount&order=desc`. Equal amounts tie-break newest-first (`date` desc, `createdAt` desc) consistently with the client.",
+        "url": {
+          "raw": "{{baseUrl}}/expenses?category=Food&sortBy=amount&order=desc",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"],
+          "query": [
+            { "key": "category", "value": "Food" },
+            { "key": "sortBy", "value": "amount" },
+            { "key": "order", "value": "desc" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Filter by Exact Date",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('All rows match the exact date', function () {",
+              "    const rows = pm.response.json();",
+              "    pm.expect(rows.every(e => e.date === '2026-12-03')).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "`date` is an **exact `YYYY-MM-DD`** match (`2026-12-03` matches seed expense `Supermarket Groceries`).",
+        "url": {
+          "raw": "{{baseUrl}}/expenses?date=2026-12-03",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"],
+          "query": [{ "key": "date", "value": "2026-12-03" }]
+        }
+      }
+    },
+    {
+      "name": "Get Analytics Summary",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Summary aggregates are present and consistent', function () {",
+              "    const s = pm.response.json();",
+              "    pm.expect(s).to.have.all.keys('totalExpenses', 'currentMonthExpenses', 'previousMonthExpenses', 'currentMonthTransactions', 'transactionCount', 'averageExpense', 'categorySummary', 'monthlySummary', 'topCategory', 'recentTransactions', 'generatedAt');",
+              "    pm.expect(s.monthlySummary).to.have.lengthOf(6);",
+              "    pm.expect(s.recentTransactions).to.have.lengthOf(Math.min(5, s.transactionCount));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Aggregated analytics computed in integer paise: grand total, current/previous month totals, average expense, category totals & percentages, 6-month buckets, top category, 5 newest transactions. Reflects every POST/PUT/DELETE immediately.",
+        "url": {
+          "raw": "{{baseUrl}}/analytics/summary",
+          "host": ["{{baseUrl}}"],
+          "path": ["analytics", "summary"]
+        }
+      }
+    },
+    {
+      "name": "Create Expense",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "    const body = pm.response.json();",
+              "    pm.collectionVariables.set('expenseId', body.id);",
+              "    console.log('Saved expenseId:', body.id);",
+              "}",
+              "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Created expense has server-generated id and numeric amount', function () {",
+              "    const b = pm.response.json();",
+              "    pm.expect(b.id).to.be.a('string').and.not.be.empty;",
+              "    pm.expect(b.amount).to.eql(350.5);",
+              "    pm.expect(b.createdAt).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "description": "Creates an expense. `amount` must be a plain decimal string or number with at most 2 decimals (`0.01`–`10000000`); hex (`0x10`), scientific (`1e3`) and sub-paise (`0.004`) values are rejected with 400. Client-supplied `id`/`createdAt` are ignored. The test script saves `body.id` into collection variable `expenseId`.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Postman Test Lunch\",\n  \"amount\": 350.50,\n  \"category\": \"Food\",\n  \"date\": \"2026-12-20\",\n  \"description\": \"Added via Postman collection\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/expenses",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"]
+        }
+      }
+    },
+    {
+      "name": "Get Expense By ID",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Returns the requested expense', function () {",
+              "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Fetches the expense created by **Create Expense** via `{{expenseId}}`.",
+        "url": {
+          "raw": "{{baseUrl}}/expenses/{{expenseId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses", "{{expenseId}}"]
+        }
+      }
+    },
+    {
+      "name": "Update Expense",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Fields updated while id is preserved', function () {",
+              "    const b = pm.response.json();",
+              "    pm.expect(b.id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "    pm.expect(b.title).to.eql('Updated Lunch via Postman');",
+              "    pm.expect(b.amount).to.eql(420);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "description": "Replaces all editable fields of `{{expenseId}}` (full update: send `title`, `amount`, `category`, `date` and optional `description`). Preserves `id` and `createdAt` and refreshes `updatedAt`. Returns `404` if the ID does not exist (checked before body validation).",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Updated Lunch via Postman\",\n  \"amount\": 420,\n  \"category\": \"Food\",\n  \"date\": \"2026-12-21\",\n  \"description\": \"Updated using PUT endpoint\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/expenses/{{expenseId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses", "{{expenseId}}"]
+        }
+      }
+    },
+    {
+      "name": "Delete Expense",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Returns confirmation message and deleted record', function () {",
+              "    const b = pm.response.json();",
+              "    pm.expect(b.message).to.eql('Expense deleted successfully.');",
+              "    pm.expect(b.expense.id).to.eql(pm.collectionVariables.get('expenseId'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "description": "Deletes `{{expenseId}}` and returns `{ message, expense }`. Running it a second time returns `404` **without** rewriting `expenses.json`.",
+        "url": {
+          "raw": "{{baseUrl}}/expenses/{{expenseId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses", "{{expenseId}}"]
+        }
+      }
+    },
+    {
+      "name": "Validation Error Example (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400', function () { pm.response.to.have.status(400); });",
+              "pm.test('Returns field-level errors object', function () {",
+              "    const b = pm.response.json();",
+              "    pm.expect(b.message).to.eql('Validation failed. Please fix the highlighted fields.');",
+              "    pm.expect(b.errors).to.have.all.keys('title', 'amount', 'category', 'date');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "description": "Intentionally invalid payload: empty title, negative amount, unknown category, impossible calendar date (`2026-02-30`).",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"\",\n  \"amount\": -100,\n  \"category\": \"InvalidCategory\",\n  \"date\": \"2026-02-30\",\n  \"description\": \"This payload intentionally fails validation\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/expenses",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"]
+        }
+      }
+    },
+    {
+      "name": "Sub-paise Amount Rejected (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400', function () { pm.response.to.have.status(400); });",
+              "pm.test('Amount error mentions plain decimal / 2 decimal places', function () {",
+              "    pm.expect(pm.response.json().errors.amount).to.include('at most 2 decimal places');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "description": "`0.004` used to round silently to `0` and be stored as a ₹0 expense. Now rejected with 400 (same for `0x10`, `1e3` and `12.345`). Try editing `amount` to `\"0.004\"`, `\"0x10\"` or `\"1e3\"`.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Sub-paise probe\",\n  \"amount\": 0.004,\n  \"category\": \"Food\",\n  \"date\": \"2026-12-20\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/expenses",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"]
+        }
+      }
+    },
+    {
+      "name": "Get Missing Expense By ID (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 404', function () { pm.response.to.have.status(404); });",
+              "pm.test('Returns consistent not-found envelope', function () {",
+              "    pm.expect(pm.response.json()).to.eql({ message: 'Expense not found with the given ID.' });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Non-existent UUID returns a clean JSON `404` (never HTML or an unhandled stack trace).",
+        "url": {
+          "raw": "{{baseUrl}}/expenses/00000000-0000-4000-8000-000000000000",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses", "00000000-0000-4000-8000-000000000000"]
+        }
+      }
+    },
+    {
+      "name": "Malformed JSON Body (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400', function () { pm.response.to.have.status(400); });",
+              "pm.test('Returns invalid JSON message without stack leak', function () {",
+              "    pm.expect(pm.response.json()).to.eql({ message: 'Invalid JSON payload in request body.' });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "description": "Raw body is deliberately truncated JSON. Express body-parser errors are caught by global error middleware and normalized to `{ \"message\": \"Invalid JSON payload in request body.\" }`.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Unclosed JSON\", \"amount\": 10,"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/expenses",
+          "host": ["{{baseUrl}}"],
+          "path": ["expenses"]
+        }
+      }
+    },
+    {
+      "name": "Unknown API Route (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 404', function () { pm.response.to.have.status(404); });",
+              "pm.test('Returns route not-found message', function () {",
+              "    pm.expect(pm.response.json().message).to.include('API endpoint not found');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "description": "Any unknown `/api/...` path or unsupported method returns JSON `404` `{ message: \"API endpoint not found: <METHOD> <PATH>\" }`.",
+        "url": {
+          "raw": "{{baseUrl}}/nonexistent",
+          "host": ["{{baseUrl}}"],
+          "path": ["nonexistent"]
+        }
+      }
+    }
+  ]
+}
